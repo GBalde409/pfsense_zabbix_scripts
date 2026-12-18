@@ -1,0 +1,371 @@
+zabbix_export:
+  version: '6.0'
+  date: '2026-12-18T16:00:00Z'
+  groups:
+    - uuid: 539282c391144b3584e23dd123889bed
+      name: Templates/pfSense DHCP v2
+  templates:
+    - uuid: 57f76236984143838d039e3960c401f2
+      template: pfSense DHCP v2
+      name: pfSense DHCP v2
+      description: Coleta por interface e por faixa via dhcp_leases.php V2. Em interfaces com várias faixas, apenas as faixas geram alertas de ocupação. Piloto com alertas desligados. Ative a macro no host após conferir os dados.
+      groups:
+        - name: Templates/pfSense DHCP v2
+      items:
+        - uuid: 53e0f39642fc45c4b0a00923f390ee86
+          name: DHCP V2 · Coleta JSON
+          key: pfsense.dhcp.stats[v2,json]
+          delay: 1m
+          history: 1h
+          trends: '0'
+          value_type: TEXT
+          description: Usa o UserParameter pfsense.dhcp.stats[*] com os argumentos v2 e json.
+          preprocessing:
+            - type: JAVASCRIPT
+              parameters:
+                - |-
+                  var d;
+                  try { d = JSON.parse(value); } catch(e) { d = null; }
+                  function error(s) { return JSON.stringify({version: 2, status: s}); }
+                  if (!d || d.version !== 2 || typeof d.status !== 'string') return error('Resposta incompatível com DHCP V2');
+                  if (d.status !== 'OK') return error(d.status);
+                  if (!d.lld || !Array.isArray(d.lld.interfaces) || !Array.isArray(d.lld.ranges) || !d.interfaces || !d.ranges) return error('Descoberta DHCP incompleta');
+                  function valid(list, map, field) {
+                      for (var i = 0; i < list.length; i++) {
+                          var m = map[list[i][field]];
+                          if (!m || typeof m.used !== 'number' || typeof m.total !== 'number' || typeof m.pused !== 'number' ||
+                              m.total <= 0 || m.used < 0 || m.used > m.total || m.free !== m.total - m.used ||
+                              Math.abs(m.pused - 100 * m.used / m.total) > 0.00001) return false;
+                      }
+                      return true;
+                  }
+                  if (!valid(d.lld.interfaces, d.interfaces, '{#POOL}') || !valid(d.lld.ranges, d.ranges, '{#RANGEID}')) return error('Contagem DHCP inconsistente');
+                  return value;
+          tags:
+            - tag: component
+              value: dhcp-v2
+          triggers:
+            - uuid: e1ae48c6ce514351a6694bf063f4d2c0
+              expression: '{$DHCP.V2.ALERTAS}=1 and nodata(/pfSense DHCP v2/pfsense.dhcp.stats[v2,json],10m)=1'
+              name: DHCP V2 · Sem dados do agente por 10 minutos
+              priority: WARNING
+              tags:
+                - tag: component
+                  value: dhcp-v2
+        - uuid: 2396c7f08293414585667678ed639732
+          name: DHCP V2 · Estado da coleta
+          type: DEPENDENT
+          key: pfsense.dhcp.v2.status
+          delay: '0'
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.status
+              error_handler: DISCARD_VALUE
+          master_item:
+            key: pfsense.dhcp.stats[v2,json]
+          tags:
+            - tag: component
+              value: dhcp-v2
+          value_type: TEXT
+          history: 7d
+          trends: '0'
+          triggers:
+            - uuid: fa9005089d0a487b84d8674040eeb890
+              expression: '{$DHCP.V2.ALERTAS}=1 and last(/pfSense DHCP v2/pfsense.dhcp.v2.status)<>"OK"'
+              name: DHCP V2 · Falha ou inconsistência na coleta
+              priority: HIGH
+              tags:
+                - tag: component
+                  value: dhcp-v2
+              opdata: '{ITEM.LASTVALUE1}'
+      discovery_rules:
+        - uuid: c42fedd625104fb88bbbef56b7844b78
+          name: DHCP V2 · Descoberta de interfaces
+          type: DEPENDENT
+          key: pfsense.dhcp.v2.interface.discovery
+          delay: '0'
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.lld.interfaces
+              error_handler: DISCARD_VALUE
+            - type: DISCARD_UNCHANGED_HEARTBEAT
+              parameters:
+                - 1h
+          master_item:
+            key: pfsense.dhcp.stats[v2,json]
+          lifetime: 7d
+          item_prototypes:
+            - uuid: 9f20f9abe1df4fab8a0232d9a6f281fc
+              name: DHCP V2 · {#POOLNAME} ({#POOL}) · Capacidade
+              type: DEPENDENT
+              key: pfsense.dhcp.v2.interface.total[{#POOL}]
+              delay: '0'
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - $.interfaces['{#POOL}'].total
+                  error_handler: DISCARD_VALUE
+              master_item:
+                key: pfsense.dhcp.stats[v2,json]
+              tags:
+                - tag: component
+                  value: dhcp-v2
+                - tag: interface
+                  value: '{#POOL}'
+                - tag: escopo
+                  value: interface
+                - tag: DHCP
+                  value: Capacidade
+              history: 90d
+              trends: 90d
+            - uuid: 1f2a9939ed914b29835711e5af695f30
+              name: DHCP V2 · {#POOLNAME} ({#POOL}) · IPs em uso
+              type: DEPENDENT
+              key: pfsense.dhcp.v2.interface.used[{#POOL}]
+              delay: '0'
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - $.interfaces['{#POOL}'].used
+                  error_handler: DISCARD_VALUE
+              master_item:
+                key: pfsense.dhcp.stats[v2,json]
+              tags:
+                - tag: component
+                  value: dhcp-v2
+                - tag: interface
+                  value: '{#POOL}'
+                - tag: escopo
+                  value: interface
+                - tag: DHCP
+                  value: IPs em uso
+              history: 90d
+              trends: 90d
+            - uuid: 56e249900bb74d24b166264bd90a276d
+              name: DHCP V2 · {#POOLNAME} ({#POOL}) · IPs disponíveis
+              type: DEPENDENT
+              key: pfsense.dhcp.v2.interface.free[{#POOL}]
+              delay: '0'
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - $.interfaces['{#POOL}'].free
+                  error_handler: DISCARD_VALUE
+              master_item:
+                key: pfsense.dhcp.stats[v2,json]
+              tags:
+                - tag: component
+                  value: dhcp-v2
+                - tag: interface
+                  value: '{#POOL}'
+                - tag: escopo
+                  value: interface
+                - tag: DHCP
+                  value: IPs disponíveis
+              history: 90d
+              trends: 90d
+              trigger_prototypes:
+                - uuid: 8f5263b7869246fd9b33ccbc25697de5
+                  expression: '{$DHCP.V2.ALERTAS}=1 and {#NRANGES}=1 and last(/pfSense DHCP v2/pfsense.dhcp.v2.interface.free[{#POOL}])=0'
+                  name: DHCP V2 · {#POOLNAME} ({#POOL}) · Endereços esgotados
+                  priority: DISASTER
+                  tags:
+                    - tag: component
+                      value: dhcp-v2
+                  opdata: 'IPs disponíveis: {ITEM.LASTVALUE1}'
+            - uuid: 95f7068fcbf943dd841cffd01186e8a5
+              name: DHCP V2 · {#POOLNAME} ({#POOL}) · Utilização
+              type: DEPENDENT
+              key: pfsense.dhcp.v2.interface.pused[{#POOL}]
+              delay: '0'
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - $.interfaces['{#POOL}'].pused
+                  error_handler: DISCARD_VALUE
+              master_item:
+                key: pfsense.dhcp.stats[v2,json]
+              tags:
+                - tag: component
+                  value: dhcp-v2
+                - tag: interface
+                  value: '{#POOL}'
+                - tag: escopo
+                  value: interface
+                - tag: DHCP
+                  value: Utilização
+              history: 90d
+              trends: 90d
+              value_type: FLOAT
+              units: '%'
+              trigger_prototypes:
+                - uuid: 64927daae5d24e43a8ef313596bfae7d
+                  expression: '{$DHCP.V2.ALERTAS}=1 and {#NRANGES}=1 and min(/pfSense DHCP v2/pfsense.dhcp.v2.interface.pused[{#POOL}],15m)>={$DHCP.V2.AVISO} and count(/pfSense DHCP v2/pfsense.dhcp.v2.interface.pused[{#POOL}],15m)>=15 and last(/pfSense DHCP v2/pfsense.dhcp.v2.interface.pused[{#POOL}])<{$DHCP.V2.ALTA}'
+                  name: DHCP V2 · {#POOLNAME} ({#POOL}) · Utilização elevada
+                  priority: WARNING
+                  tags:
+                    - tag: component
+                      value: dhcp-v2
+                  opdata: 'Utilização: {ITEM.LASTVALUE1}'
+                - uuid: 9af299af65dc4a2b9af900ed1a38fc62
+                  expression: '{$DHCP.V2.ALERTAS}=1 and {#NRANGES}=1 and min(/pfSense DHCP v2/pfsense.dhcp.v2.interface.pused[{#POOL}],5m)>={$DHCP.V2.ALTA} and count(/pfSense DHCP v2/pfsense.dhcp.v2.interface.pused[{#POOL}],5m)>=5 and last(/pfSense DHCP v2/pfsense.dhcp.v2.interface.pused[{#POOL}])<100'
+                  name: DHCP V2 · {#POOLNAME} ({#POOL}) · Próximo do esgotamento
+                  priority: HIGH
+                  tags:
+                    - tag: component
+                      value: dhcp-v2
+                  opdata: 'Utilização: {ITEM.LASTVALUE1}'
+        - uuid: 48526dc096ef4432bf77ab19625a8a53
+          name: DHCP V2 · Descoberta de faixas de interfaces com múltiplas pools
+          type: DEPENDENT
+          key: pfsense.dhcp.v2.range.discovery
+          delay: '0'
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.lld.ranges
+              error_handler: DISCARD_VALUE
+            - type: DISCARD_UNCHANGED_HEARTBEAT
+              parameters:
+                - 1h
+          master_item:
+            key: pfsense.dhcp.stats[v2,json]
+          lifetime: 7d
+          item_prototypes:
+            - uuid: 6458bbbe130a44bfb8a5f418f80bc946
+              name: DHCP V2 · {#POOLNAME} ({#POOL}) [{#RANGESTART} - {#RANGEEND}] · Capacidade
+              type: DEPENDENT
+              key: pfsense.dhcp.v2.range.total[{#RANGEID}]
+              delay: '0'
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - $.ranges['{#RANGEID}'].total
+                  error_handler: DISCARD_VALUE
+              master_item:
+                key: pfsense.dhcp.stats[v2,json]
+              tags:
+                - tag: component
+                  value: dhcp-v2
+                - tag: interface
+                  value: '{#POOL}'
+                - tag: escopo
+                  value: range
+                - tag: DHCP
+                  value: Capacidade
+              history: 90d
+              trends: 90d
+            - uuid: 3888196f230943b2a14328e7aa813484
+              name: DHCP V2 · {#POOLNAME} ({#POOL}) [{#RANGESTART} - {#RANGEEND}] · IPs em uso
+              type: DEPENDENT
+              key: pfsense.dhcp.v2.range.used[{#RANGEID}]
+              delay: '0'
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - $.ranges['{#RANGEID}'].used
+                  error_handler: DISCARD_VALUE
+              master_item:
+                key: pfsense.dhcp.stats[v2,json]
+              tags:
+                - tag: component
+                  value: dhcp-v2
+                - tag: interface
+                  value: '{#POOL}'
+                - tag: escopo
+                  value: range
+                - tag: DHCP
+                  value: IPs em uso
+              history: 90d
+              trends: 90d
+            - uuid: 5e0871be911043f9948f242baf0950ab
+              name: DHCP V2 · {#POOLNAME} ({#POOL}) [{#RANGESTART} - {#RANGEEND}] · IPs disponíveis
+              type: DEPENDENT
+              key: pfsense.dhcp.v2.range.free[{#RANGEID}]
+              delay: '0'
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - $.ranges['{#RANGEID}'].free
+                  error_handler: DISCARD_VALUE
+              master_item:
+                key: pfsense.dhcp.stats[v2,json]
+              tags:
+                - tag: component
+                  value: dhcp-v2
+                - tag: interface
+                  value: '{#POOL}'
+                - tag: escopo
+                  value: range
+                - tag: DHCP
+                  value: IPs disponíveis
+              history: 90d
+              trends: 90d
+              trigger_prototypes:
+                - uuid: e56197bf6ed445e7a7924f939209c1f3
+                  expression: '{$DHCP.V2.ALERTAS}=1 and last(/pfSense DHCP v2/pfsense.dhcp.v2.range.free[{#RANGEID}])=0'
+                  name: DHCP V2 · {#POOLNAME} ({#POOL}) [{#RANGESTART} - {#RANGEEND}] · Endereços esgotados
+                  priority: DISASTER
+                  tags:
+                    - tag: component
+                      value: dhcp-v2
+                  opdata: 'IPs disponíveis: {ITEM.LASTVALUE1}'
+            - uuid: dbc7d30b862b4d689e9e274febfd9b9e
+              name: DHCP V2 · {#POOLNAME} ({#POOL}) [{#RANGESTART} - {#RANGEEND}] · Utilização
+              type: DEPENDENT
+              key: pfsense.dhcp.v2.range.pused[{#RANGEID}]
+              delay: '0'
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - $.ranges['{#RANGEID}'].pused
+                  error_handler: DISCARD_VALUE
+              master_item:
+                key: pfsense.dhcp.stats[v2,json]
+              tags:
+                - tag: component
+                  value: dhcp-v2
+                - tag: interface
+                  value: '{#POOL}'
+                - tag: escopo
+                  value: range
+                - tag: DHCP
+                  value: Utilização
+              history: 90d
+              trends: 90d
+              value_type: FLOAT
+              units: '%'
+              trigger_prototypes:
+                - uuid: 8c0104570dd14eedb3e2c06b950554ba
+                  expression: '{$DHCP.V2.ALERTAS}=1 and min(/pfSense DHCP v2/pfsense.dhcp.v2.range.pused[{#RANGEID}],15m)>={$DHCP.V2.AVISO} and count(/pfSense DHCP v2/pfsense.dhcp.v2.range.pused[{#RANGEID}],15m)>=15 and last(/pfSense DHCP v2/pfsense.dhcp.v2.range.pused[{#RANGEID}])<{$DHCP.V2.ALTA}'
+                  name: DHCP V2 · {#POOLNAME} ({#POOL}) [{#RANGESTART} - {#RANGEEND}] · Utilização elevada
+                  priority: WARNING
+                  tags:
+                    - tag: component
+                      value: dhcp-v2
+                  opdata: 'Utilização: {ITEM.LASTVALUE1}'
+                - uuid: 67863e4dcd2b498c8ee9991e37a55c9c
+                  expression: '{$DHCP.V2.ALERTAS}=1 and min(/pfSense DHCP v2/pfsense.dhcp.v2.range.pused[{#RANGEID}],5m)>={$DHCP.V2.ALTA} and count(/pfSense DHCP v2/pfsense.dhcp.v2.range.pused[{#RANGEID}],5m)>=5 and last(/pfSense DHCP v2/pfsense.dhcp.v2.range.pused[{#RANGEID}])<100'
+                  name: DHCP V2 · {#POOLNAME} ({#POOL}) [{#RANGESTART} - {#RANGEEND}] · Próximo do esgotamento
+                  priority: HIGH
+                  tags:
+                    - tag: component
+                      value: dhcp-v2
+                  opdata: 'Utilização: {ITEM.LASTVALUE1}'
+      tags:
+        - tag: class
+          value: network
+        - tag: target
+          value: pfsense
+      macros:
+        - macro: '{$DHCP.V2.ALERTAS}'
+          value: '0'
+          description: 0 = piloto sem alertas. 1 = habilitar alertas V2 neste host.
+        - macro: '{$DHCP.V2.AVISO}'
+          value: '85'
+          description: Limite inicial de utilização em %. Deve ser menor que ALTA.
+        - macro: '{$DHCP.V2.ALTA}'
+          value: '95'
+          description: Limite alto de utilização em %. Deve ser menor que 100.
