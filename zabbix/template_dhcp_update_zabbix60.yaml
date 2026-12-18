@@ -1,0 +1,228 @@
+zabbix_export:
+  version: '6.0'
+  date: '2026-12-18T19:18:05Z'
+  groups:
+    - uuid: efe84d22ebbc4b09aed7a07bf3d0ae8b
+      name: Templates/pfSense DHCP Update
+  templates:
+    - uuid: 5b65c35d9e68490ebb0703ad590848a9
+      template: pfSense DHCP Update
+      name: pfSense DHCP Update
+      groups:
+        - name: Templates/pfSense DHCP Update
+      description: Atualização controlada e exclusiva de dhcp_leases.php, independente do template de métricas. Comece com Verificar. Para automatizar, alterne de Verificar para Aplicar somente no host aprovado. Não habilite os dois ao mesmo tempo.
+      items:
+        - uuid: dacb847607f144d9b763e89ddb1bf29c
+          name: DHCP Update · Verificar versão e compatibilidade
+          key: system.run["PATH=/sbin:/bin:/usr/sbin:/usr/bin:/usr/local/sbin:/usr/local/bin; export PATH; umask 077; test \"$(/usr/bin/id -u)\" = 0 || exit 1; d=/var/db/zbx-dhcp-update; test ! -L \"$d\" && mkdir -p \"$d\" && chmod 700 \"$d\" && cd \"$d\" || exit 1; touch starting || exit 1; p=atualizar.php; h=bc5e87328fb114a200e8aa3b3a563246cceaee1ab85b63b2d5432c46fcf6c27a; if test ! -f \"$p\" || test -L \"$p\" || test \"$(sha256 -q \"$p\")\" != \"$h\"; then t=$(mktemp ./bootstrap.XXXXXX) || exit 1; /usr/local/bin/curl -q -fsS --proto =https --connect-timeout 10 --max-time 45 --max-filesize 131072 -o \"$t\" https://raw.githubusercontent.com/GBalde409/pfsense_zabbix_scripts/f9aaf05795a24a3d3a6e90bc9300cb0b48eebd04/dhcp-update/atualizar.php && test \"$(sha256 -q \"$t\")\" = \"$h\" && /usr/local/bin/php -l \"$t\" >/dev/null && mv -f \"$t\" \"$p\" || { rm -f \"$t\"; echo BOOT_ERROR > starting; exit 1; }; fi; /usr/local/bin/php \"$p\" check 890a9c5ec0288164d4568896be9e43c0e0c2cdb15c81b917f2f3a1fc370ed0d3 >/dev/null; rc=$?; if test \"$rc\" = 0 || test \"$rc\" = 1 || test \"$rc\" = 3; then rm -f starting; else echo BOOT_ERROR > starting; fi",nowait]
+          delay: '{$DHCP.UPD.INTERVAL}'
+          history: '0'
+          trends: '0'
+          description: 'O valor 1 apenas confirma o disparo assíncrono. Consulte Estado e Mensagem. SHA256 autorizado: 890a9c5ec0288164d4568896be9e43c0e0c2cdb15c81b917f2f3a1fc370ed0d3'
+          tags:
+            - tag: component
+              value: dhcp-update
+        - uuid: d37d637974804fb0862d3e182f4b0279
+          name: DHCP Update · Aplicar versão aprovada
+          key: system.run["PATH=/sbin:/bin:/usr/sbin:/usr/bin:/usr/local/sbin:/usr/local/bin; export PATH; umask 077; test \"$(/usr/bin/id -u)\" = 0 || exit 1; d=/var/db/zbx-dhcp-update; test ! -L \"$d\" && mkdir -p \"$d\" && chmod 700 \"$d\" && cd \"$d\" || exit 1; touch starting || exit 1; p=atualizar.php; h=bc5e87328fb114a200e8aa3b3a563246cceaee1ab85b63b2d5432c46fcf6c27a; if test ! -f \"$p\" || test -L \"$p\" || test \"$(sha256 -q \"$p\")\" != \"$h\"; then t=$(mktemp ./bootstrap.XXXXXX) || exit 1; /usr/local/bin/curl -q -fsS --proto =https --connect-timeout 10 --max-time 45 --max-filesize 131072 -o \"$t\" https://raw.githubusercontent.com/GBalde409/pfsense_zabbix_scripts/f9aaf05795a24a3d3a6e90bc9300cb0b48eebd04/dhcp-update/atualizar.php && test \"$(sha256 -q \"$t\")\" = \"$h\" && /usr/local/bin/php -l \"$t\" >/dev/null && mv -f \"$t\" \"$p\" || { rm -f \"$t\"; echo BOOT_ERROR > starting; exit 1; }; fi; /usr/local/bin/php \"$p\" apply 890a9c5ec0288164d4568896be9e43c0e0c2cdb15c81b917f2f3a1fc370ed0d3 >/dev/null; rc=$?; if test \"$rc\" = 0 || test \"$rc\" = 1 || test \"$rc\" = 3; then rm -f starting; else echo BOOT_ERROR > starting; fi",nowait]
+          delay: '{$DHCP.UPD.INTERVAL}'
+          history: '0'
+          trends: '0'
+          description: 'O valor 1 apenas confirma o disparo assíncrono. Consulte Estado e Mensagem. SHA256 autorizado: 890a9c5ec0288164d4568896be9e43c0e0c2cdb15c81b917f2f3a1fc370ed0d3'
+          tags:
+            - tag: component
+              value: dhcp-update
+          status: DISABLED
+        - uuid: 27bea4dcb3c349f298a396a6a7768f73
+          name: DHCP Update · Resultado JSON
+          key: system.run["if test \"$(/usr/bin/id -u)\" != 0; then echo SEM_ROOT; elif cd /var/db/zbx-dhcp-update 2>/dev/null; then if test -s starting; then echo BOOT_ERROR; elif test -e starting; then echo EXECUTANDO; elif test -s status.json; then cat status.json; else echo AGUARDANDO; fi; else echo AGUARDANDO; fi"]
+          delay: 1m
+          history: 1d
+          trends: '0'
+          value_type: TEXT
+          preprocessing:
+            - type: JAVASCRIPT
+              parameters:
+                - |-
+                  var msg = {
+                      SEM_ROOT: 'Agente sem privilégios para este atualizador.',
+                      AGUARDANDO: 'Execute o item Verificar no host.',
+                      BOOT_ERROR: 'Falha ao obter, validar ou iniciar o atualizador. Confira curl, rede, TLS, PHP e permissões.',
+                      EXECUTANDO: 'Processamento em andamento.'
+                  };
+                  var s = value.trim();
+                  if (s === 'EXECUTANDO') throw 'ocupado';
+                  var d;
+                  try { d = JSON.parse(s); } catch(e) { d = null; }
+                  if (d && d.state && d.at && d.message) return s;
+                  return JSON.stringify({state:msg[s]?s:'ERRO',mode:'-',message:msg[s]||'Resposta inesperada do agente',at:0,installed:'-',previous:'-',approved:'-',changed_at:0});
+              error_handler: DISCARD_VALUE
+          tags:
+            - tag: component
+              value: dhcp-update
+        - uuid: a4e90b95f1b947a48e60559a94f21384
+          name: DHCP Update · Estado
+          type: DEPENDENT
+          key: pfsense.dhcp.update.state
+          master_item:
+            key: system.run["if test \"$(/usr/bin/id -u)\" != 0; then echo SEM_ROOT; elif cd /var/db/zbx-dhcp-update 2>/dev/null; then if test -s starting; then echo BOOT_ERROR; elif test -e starting; then echo EXECUTANDO; elif test -s status.json; then cat status.json; else echo AGUARDANDO; fi; else echo AGUARDANDO; fi"]
+          delay: '0'
+          history: 7d
+          trends: '0'
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.state
+          tags:
+            - tag: component
+              value: dhcp-update
+          value_type: CHAR
+          triggers:
+            - uuid: 33b852ace0a346e6a1dea79bdbaa7d7b
+              expression: '{$DHCP.UPD.ALERTS}=1 and find(/pfSense DHCP Update/pfsense.dhcp.update.state,,"regexp","^(DIVERGENTE|REVERTIDO|ERRO|NAO_APROVADO|SEM_ROOT|BOOT_ERROR|BLOQUEADO)$")=1'
+              name: DHCP Update · Atualização requer atenção
+              opdata: '{ITEM.LASTVALUE1}'
+              priority: WARNING
+              tags:
+                - tag: component
+                  value: dhcp-update
+        - uuid: eeabfa305b1f47dfb11e91413a7e2fd2
+          name: DHCP Update · Mensagem
+          type: DEPENDENT
+          key: pfsense.dhcp.update.message
+          master_item:
+            key: system.run["if test \"$(/usr/bin/id -u)\" != 0; then echo SEM_ROOT; elif cd /var/db/zbx-dhcp-update 2>/dev/null; then if test -s starting; then echo BOOT_ERROR; elif test -e starting; then echo EXECUTANDO; elif test -s status.json; then cat status.json; else echo AGUARDANDO; fi; else echo AGUARDANDO; fi"]
+          delay: '0'
+          history: 7d
+          trends: '0'
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.message
+          tags:
+            - tag: component
+              value: dhcp-update
+          value_type: CHAR
+        - uuid: d538222e70d442e6b4cec88bcb4bc31b
+          name: DHCP Update · Última operação
+          type: DEPENDENT
+          key: pfsense.dhcp.update.mode
+          master_item:
+            key: system.run["if test \"$(/usr/bin/id -u)\" != 0; then echo SEM_ROOT; elif cd /var/db/zbx-dhcp-update 2>/dev/null; then if test -s starting; then echo BOOT_ERROR; elif test -e starting; then echo EXECUTANDO; elif test -s status.json; then cat status.json; else echo AGUARDANDO; fi; else echo AGUARDANDO; fi"]
+          delay: '0'
+          history: 7d
+          trends: '0'
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.mode
+          tags:
+            - tag: component
+              value: dhcp-update
+          value_type: CHAR
+        - uuid: 433994f59257436380fa252b3003a4a0
+          name: DHCP Update · Última verificação
+          type: DEPENDENT
+          key: pfsense.dhcp.update.at
+          master_item:
+            key: system.run["if test \"$(/usr/bin/id -u)\" != 0; then echo SEM_ROOT; elif cd /var/db/zbx-dhcp-update 2>/dev/null; then if test -s starting; then echo BOOT_ERROR; elif test -e starting; then echo EXECUTANDO; elif test -s status.json; then cat status.json; else echo AGUARDANDO; fi; else echo AGUARDANDO; fi"]
+          delay: '0'
+          history: 7d
+          trends: '0'
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.at
+          tags:
+            - tag: component
+              value: dhcp-update
+          units: unixtime
+          triggers:
+            - uuid: 1a13d2908cb54f87afa3bb4d906874ca
+              expression: '{$DHCP.UPD.ALERTS}=1 and (nodata(/pfSense DHCP Update/pfsense.dhcp.update.at,10m)=1 or last(/pfSense DHCP Update/pfsense.dhcp.update.at)<now()-{$DHCP.UPD.STALE})'
+              name: DHCP Update · Sem verificação recente
+              priority: WARNING
+              tags:
+                - tag: component
+                  value: dhcp-update
+        - uuid: d201fb5ef6f3479c86327da9ec42e995
+          name: DHCP Update · SHA256 instalado
+          type: DEPENDENT
+          key: pfsense.dhcp.update.installed
+          master_item:
+            key: system.run["if test \"$(/usr/bin/id -u)\" != 0; then echo SEM_ROOT; elif cd /var/db/zbx-dhcp-update 2>/dev/null; then if test -s starting; then echo BOOT_ERROR; elif test -e starting; then echo EXECUTANDO; elif test -s status.json; then cat status.json; else echo AGUARDANDO; fi; else echo AGUARDANDO; fi"]
+          delay: '0'
+          history: 7d
+          trends: '0'
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.installed
+          tags:
+            - tag: component
+              value: dhcp-update
+          value_type: CHAR
+        - uuid: c4a1f45f98f64876897313ccbbb1d2ff
+          name: DHCP Update · SHA256 aprovado
+          type: DEPENDENT
+          key: pfsense.dhcp.update.approved
+          master_item:
+            key: system.run["if test \"$(/usr/bin/id -u)\" != 0; then echo SEM_ROOT; elif cd /var/db/zbx-dhcp-update 2>/dev/null; then if test -s starting; then echo BOOT_ERROR; elif test -e starting; then echo EXECUTANDO; elif test -s status.json; then cat status.json; else echo AGUARDANDO; fi; else echo AGUARDANDO; fi"]
+          delay: '0'
+          history: 7d
+          trends: '0'
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.approved
+          tags:
+            - tag: component
+              value: dhcp-update
+          value_type: CHAR
+        - uuid: 35e85a0ea73646f7b3abe32407c32b89
+          name: DHCP Update · SHA256 do backup
+          type: DEPENDENT
+          key: pfsense.dhcp.update.previous
+          master_item:
+            key: system.run["if test \"$(/usr/bin/id -u)\" != 0; then echo SEM_ROOT; elif cd /var/db/zbx-dhcp-update 2>/dev/null; then if test -s starting; then echo BOOT_ERROR; elif test -e starting; then echo EXECUTANDO; elif test -s status.json; then cat status.json; else echo AGUARDANDO; fi; else echo AGUARDANDO; fi"]
+          delay: '0'
+          history: 7d
+          trends: '0'
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.previous
+          tags:
+            - tag: component
+              value: dhcp-update
+          value_type: CHAR
+        - uuid: af095adc807a40b3b6549e70c5cc34b3
+          name: DHCP Update · Data da última instalação
+          type: DEPENDENT
+          key: pfsense.dhcp.update.changed_at
+          master_item:
+            key: system.run["if test \"$(/usr/bin/id -u)\" != 0; then echo SEM_ROOT; elif cd /var/db/zbx-dhcp-update 2>/dev/null; then if test -s starting; then echo BOOT_ERROR; elif test -e starting; then echo EXECUTANDO; elif test -s status.json; then cat status.json; else echo AGUARDANDO; fi; else echo AGUARDANDO; fi"]
+          delay: '0'
+          history: 7d
+          trends: '0'
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.changed_at
+          tags:
+            - tag: component
+              value: dhcp-update
+          units: unixtime
+      tags:
+        - tag: component
+          value: dhcp-update
+      macros:
+        - macro: '{$DHCP.UPD.INTERVAL}'
+          value: 6h
+          description: Intervalo da consulta ou da instalação automática.
+        - macro: '{$DHCP.UPD.STALE}'
+          value: '28800'
+          description: Idade máxima em segundos. Manter maior que o intervalo de atualização.
+        - macro: '{$DHCP.UPD.ALERTS}'
+          value: '0'
+          description: Piloto sem alertas. Use 1 para habilitar avisos após validar o estado.
