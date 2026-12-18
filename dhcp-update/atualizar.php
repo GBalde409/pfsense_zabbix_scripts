@@ -1,0 +1,210 @@
+<?php
+// Exclusivo para DHCPv4. O template fixa o SHA256 do atualizador e do PHP aprovado.
+if (PHP_SAPI !== 'cli') {
+    exit(1);
+}
+umask(0077);
+ini_set('display_errors', '0');
+putenv('PATH=/sbin:/bin:/usr/sbin:/usr/bin:/usr/local/sbin:/usr/local/bin');
+const STATE_DIR = '/var/db/zbx-dhcp-update';
+const LIVE = '/usr/local/bin/dhcp_leases.php';
+const PHP_CLI = '/usr/local/bin/php';
+const AGENT = '/usr/local/sbin/zabbix_agentd';
+const CONF = '/usr/local/etc/zabbix6/zabbix_agentd.conf';
+const URL = 'https://raw.githubusercontent.com/GBalde409/pfsense_zabbix_scripts/main/dhcp_leases.php';
+const KNOWN = [
+    '579bd5afeb5808c0c2ec51367166c5a03a1acab1d7a8cb937a089090a27b3011',
+    '1abd129275da8b1c6f7fcf91ec0b5a6349e10c2b7d1589600054e71b24db3e12',
+    '890a9c5ec0288164d4568896be9e43c0e0c2cdb15c81b917f2f3a1fc370ed0d3'
+];
+
+function ensure_ok($ok, $reason) {
+    if (!$ok) throw new RuntimeException($reason);
+}
+function digest($file) {
+    clearstatcache(true, $file);
+    return is_file($file) && !is_link($file) ? (hash_file('sha256', $file) ?: '') : '';
+}
+function save_state($path, $value) {
+    $text = json_encode($value, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+    $tmp = tempnam(STATE_DIR, 'st-');
+    ensure_ok($tmp && $text !== false && file_put_contents($tmp, $text) === strlen($text)
+        && rename($tmp, $path), 'falha ao gravar estado');
+}
+function read_state($path) {
+    return is_file($path) ? json_decode(file_get_contents($path), true) : [];
+}
+function report($state, $message) {
+    global $mode, $approved;
+    $prev = read_state('previous.json');
+    $r = ['state'=>$state, 'mode'=>$mode, 'at'=>time(), 'message'=>$message,
+          'installed'=>digest(LIVE), 'approved'=>$approved,
+          'previous'=>$prev['old'] ?? '', 'changed_at'=>$prev['at'] ?? 0];
+    save_state('status.json', $r);
+    echo json_encode($r, JSON_UNESCAPED_UNICODE).PHP_EOL;
+}
+function run_checked($args, $reason) {
+    $cmd = implode(' ', array_map('escapeshellarg', $args));
+    exec($cmd.' 2>&1', $lines, $rc);
+    ensure_ok($rc === 0, $reason);
+    return trim(implode("\n", $lines));
+}
+function php_out($file, ...$args) {
+    return run_checked(array_merge([PHP_CLI,$file],$args), 'falha ao executar PHP');
+}
+function discovery($file) {
+    $d = json_decode(php_out($file, 'discovery'), true);
+    ensure_ok(!empty($d['data']) && is_array($d['data']), 'LLD ausente ou vazia');
+    return $d['data'];
+}
+function sample($text, $lld) {
+    $s = json_decode($text,true);
+    ensure_ok(($s['version'] ?? null) === 2 && ($s['status'] ?? '') === 'OK'
+        && count($s['interfaces'] ?? []) === count($lld), 'snapshot V2 inválido');
+    foreach ($lld as $row) {
+        $id = $row['{#POOL}'] ?? '';
+        ensure_ok(preg_match('/^[a-zA-Z0-9_-]+$/D', $id), 'ID inválido na LLD');
+        $r = $s['interfaces'][$id] ?? [];
+        ensure_ok(isset($r['used'],$r['total'],$r['free'],$r['pused']) && $r['total'] > 0 &&
+            $r['used'] >= 0 && $r['free'] >= 0 && $r['total'] === $r['used'] + $r['free'] &&
+            abs($r['pused']-100*$r['used']/$r['total']) < 0.00001, 'métricas inconsistentes');
+    }
+    return $s;
+}
+function agent_value($key) {
+    $reply = run_checked([AGENT,'-c',CONF,'-t',$key], 'falha em zabbix_agentd -t');
+    ensure_ok(preg_match('/^'.preg_quote($key,'/').'\s+\[t\|(.*)\]$/m', $reply, $m),
+        'chave sem resposta válida: '.$key);
+    return $m[1];
+}
+function postcheck($lld) {
+    $live = json_decode(agent_value('pfsense.dhcp.discovery'), true);
+    ensure_ok(($live['data'] ?? null) === $lld, 'LLD divergente no agente');
+    $s = sample(agent_value('pfsense.dhcp.stats[v2,json]'),$lld);
+    $id = $lld[0]['{#POOL}'];
+    $total = agent_value('pfsense.dhcp.stats['.$id.',total]');
+    $used = agent_value('pfsense.dhcp.stats['.$id.',used]');
+    ensure_ok($total === (string)$s['interfaces'][$id]['total'] &&
+        preg_match('/^[0-9]+$/D', $used) && (int)$used <= (int)$total, 'chaves antigas inválidas');
+}
+function exchange_file($from,$expected,$before,$meta) {
+    $dir = dirname(LIVE);
+    $tmp = tempnam($dir,'.dhcp-');
+    ensure_ok($tmp && dirname($tmp)===$dir, 'sem espaço para preparar arquivo');
+    try {
+        ensure_ok(copy($from,$tmp) && digest($tmp)===$expected, 'cópia divergente');
+        ensure_ok(chown($tmp,0) && chgrp($tmp,$meta['gid']) && chmod($tmp,$meta['mode'] & 0777),
+            'não foi possível preservar as permissões');
+        ensure_ok(digest(LIVE)===$before && rename($tmp,LIVE), 'arquivo mudou durante a operação');
+    } finally {
+        if (is_file($tmp)) unlink($tmp);
+    }
+}
+function revert_install($prev) {
+    ensure_ok(isset($prev['old'],$prev['new'],$prev['mode'],$prev['gid']) &&
+        preg_match('/^[0-9a-f]{64}$/D',$prev['old']), 'nenhum backup válido');
+    $backup = 'backup-'.$prev['old'].'.php';
+    ensure_ok(digest($backup)===$prev['old'], 'backup ausente ou alterado');
+    save_state('hold.json',['at'=>time()]);
+    exchange_file($backup,$prev['old'],$prev['new'],$prev);
+    ensure_ok(digest(LIVE)===$prev['old'], 'confira o arquivo restaurado');
+}
+
+$mode = $argv[1] ?? '';
+$approved = $argv[2] ?? '';
+if (trim((string)shell_exec('/usr/bin/id -u')) !== '0' || is_link(STATE_DIR) ||
+    !chdir(STATE_DIR) || fileowner('.')!==0 || (fileperms('.') & 0077)) exit(2);
+$lock = fopen('lock','c');
+if (!$lock || !flock($lock,LOCK_EX|LOCK_NB)) exit(3);
+$download = null;
+register_shutdown_function(function () use (&$download) {
+    if ($download && is_file($download)) unlink($download);
+});
+try {
+    $prev = read_state('previous.json');
+    if (is_file('pending.json')) {
+        $pending = read_state('pending.json');
+        ensure_ok(isset($pending['old'],$pending['new']), 'registro de troca incompleto');
+        if (digest(LIVE) === $pending['new']) {
+            revert_install($pending);
+            ensure_ok(unlink('pending.json'), 'confira o registro de troca');
+            report('REVERTIDO','Troca anterior interrompida. Backup restaurado, aplicação suspensa.');
+            exit(1);
+        }
+        ensure_ok(digest(LIVE) === $pending['old'] && unlink('pending.json'), 'troca interrompida. Confira o arquivo local');
+    }
+    if ($mode === 'restore') {
+        $approved = $prev['new'] ?? '';
+        revert_install($prev);
+        report('REVERTIDO','Backup restaurado. Aplicação automática suspensa.');
+        exit(0);
+    }
+    if ($mode === 'resume') {
+        if (is_file('hold.json')) ensure_ok(unlink('hold.json'),'falha ao liberar');
+        report('LIBERADO','Execute a verificação novamente.');
+        exit(0);
+    }
+    ensure_ok(in_array($mode,['check','apply'],true) && preg_match('/^[0-9a-f]{64}$/D',$approved),
+        'modo ou hash inválido');
+    if (is_file('hold.json')) {
+        report('BLOQUEADO','Aplicação suspensa após reversão. Confira o backup e o agente.');
+        exit(0);
+    }
+    $old = digest(LIVE);
+    ensure_ok($old !== '' && fileowner(LIVE)===0 && !(fileperms(LIVE) & 0002),
+        'arquivo ausente, link ou permissões inseguras');
+    if (!in_array($old,KNOWN,true) && $old !== $approved && $old !== ($prev['new'] ?? '')) {
+        report('DIVERGENTE','Versão local desconhecida. Preservada para revisão.');
+        exit(0);
+    }
+    ensure_ok(is_executable(PHP_CLI) && is_executable(AGENT) && is_readable(CONF),'caminho local incompatível');
+    $download = tempnam(STATE_DIR,'dl-');
+    ensure_ok($download !== false,'falha ao criar temporário');
+    run_checked(['/usr/local/bin/curl','-q','--fail','--silent','--show-error','--proto','=https',
+        '--connect-timeout','10','--max-time','45','--max-filesize','262144','-o',$download,URL],
+        'falha de download HTTPS do PHP');
+    if (digest($download) !== $approved) {
+        report('NAO_APROVADO','SHA256 da main diferente do autorizado. Nenhum código baixado executado.');
+        exit(0);
+    }
+    if ($old === $approved) {
+        report('ATUAL','SHA256 local e remoto conferidos. Sem troca.');
+        exit(0);
+    }
+    run_checked([PHP_CLI,'-l',$download],'sintaxe PHP inválida');
+    $lld = discovery(LIVE);
+    ensure_ok(discovery($download) === $lld, 'descoberta antiga e nova diferentes');
+    $data = sample(php_out($download,'pool_stats','v2','json'),$lld);
+    foreach ($lld as $row) {
+        $id = $row['{#POOL}'];
+        ensure_ok(php_out(LIVE,'pool_stats',$id,'total')===(string)$data['interfaces'][$id]['total'],
+            'capacidade antiga e nova diferentes');
+    }
+    if ($mode === 'check') {
+        report('PRONTO','SHA256, sintaxe, LLD, capacidades e JSON válidos. Sem troca.');
+        exit(0);
+    }
+    $backup = 'backup-'.$old.'.php';
+    if (!file_exists($backup)) {
+        $tmp = tempnam(STATE_DIR,'bak-');
+        ensure_ok($tmp && copy(LIVE,$tmp) && digest($tmp)===$old && rename($tmp,$backup),'backup falhou');
+    }
+    ensure_ok(digest($backup)===$old && digest(LIVE)===$old,'original ou backup divergente');
+    $prev = ['old'=>$old,'new'=>$approved,'at'=>time(),'gid'=>filegroup(LIVE),'mode'=>fileperms(LIVE)&0777];
+    save_state('pending.json',$prev);
+    exchange_file($download,$approved,$old,$prev);
+    try {
+        ensure_ok(digest(LIVE)===$approved,'hash pós-troca divergente');
+        postcheck($lld);
+        ensure_ok(rename('pending.json','previous.json'),'falha ao registrar a troca');
+    } catch (Throwable $failure) {
+        revert_install($prev);
+        if (is_file('pending.json')) unlink('pending.json');
+        report('REVERTIDO','Falha pós-troca. Original restaurado. '.$failure->getMessage());
+        exit(1);
+    }
+    report('INSTALADO','Troca concluída e chaves locais validadas.');
+} catch (Throwable $e) {
+    report('ERRO',$e instanceof RuntimeException ? $e->getMessage() : 'falha interna no atualizador');
+    exit(1);
+}
