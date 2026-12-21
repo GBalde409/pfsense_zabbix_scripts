@@ -7,13 +7,45 @@ if (PHP_SAPI !== 'cli') {
 require_once('config.inc');
 require_once('functions.inc');
 
+function dhcpv2_kea_config() {
+    static $loaded = null;
+    if ($loaded !== null) return $loaded;
+    $file = '/usr/local/etc/kea/kea-dhcp4.conf';
+    $json = is_readable($file) ? json_decode(file_get_contents($file),true) : null;
+    return $loaded = $json['Dhcp4'] ?? [];
+}
+
+// A função nativa do pfSense continua sendo a única leitora de leases.
+// Se há um caminho declarado, outro socket antigo não comprova disponibilidade.
+function dhcpv2_kea_socket() {
+    $kea = dhcpv2_kea_config();
+    $entries = $kea['control-sockets'] ?? [];
+    if (isset($kea['control-socket'])) $entries[] = $kea['control-socket'];
+    $run = function_exists('g_get') ? g_get('varrun_path') : null;
+    $run = rtrim($run ?: '/var/run','/');
+    $paths = [$run.'/kea4-ctrl-socket', $run.'/kea/kea4-ctrl-socket', '/tmp/kea4-ctrl-socket'];
+    $declared = [];
+    foreach ($entries as $entry) {
+        if (($entry['socket-type'] ?? 'unix') !== 'unix') continue;
+        $name = $entry['socket-name'] ?? '';
+        if (!in_array($name,$paths,true)) {
+            throw new RuntimeException('Caminho de socket Kea não reconhecido. Confira control-socket no pfSense.');
+        }
+        $declared[] = $name;
+    }
+    if ($entries && !$declared) throw new RuntimeException('Kea sem socket UNIX configurado.');
+    $candidates = $declared ?: $paths;
+    foreach ($candidates as $path) {
+        if (!is_link($path) && @filetype($path) === 'socket') return $path;
+    }
+    throw new RuntimeException('Socket do Kea DHCPv4 indisponível. Conferido: '.implode(', ', $candidates));
+}
+
 // Só autoriza retirar entradas residuais se todas as faixas do Kea
 // continuarem representadas exatamente uma vez nas interfaces mantidas.
 function dhcpv2_check_kea($interfaces) {
     global $config;
-    $file = '/usr/local/etc/kea/kea-dhcp4.conf';
-    $json = is_readable($file) ? json_decode(file_get_contents($file),true) : null;
-    $kea = $json['Dhcp4'] ?? null;
+    $kea = dhcpv2_kea_config();
     $devices = $kea['interfaces-config']['interfaces'] ?? null;
     if (!$interfaces || !is_array($devices) || !$devices) {
         throw new RuntimeException('Não foi possível confirmar as interfaces do Kea.');
@@ -97,13 +129,10 @@ function dhcpv2_ranges($id) {
     return $ranges;
 }
 
-function dhcpv2_active() {
+function dhcpv2_active(&$socket) {
     global $g;
     if (function_exists('dhcp_is_backend') && dhcp_is_backend('kea')) {
-        $run = function_exists('g_get') ? g_get('varrun_path') : '/var/run';
-        if (!file_exists('/tmp/kea4-ctrl-socket') && !file_exists($run.'/kea/kea4-ctrl-socket')) {
-            throw new RuntimeException('Socket do Kea DHCPv4 indisponível.');
-        }
+        $socket = dhcpv2_kea_socket();
     } else {
         $file = ($g['dhcpd_chroot_path'] ?? '/var/dhcpd').'/var/db/dhcpd.leases';
         if (!is_file($file) || !is_readable($file)) {
@@ -170,7 +199,9 @@ function dhcpv2_snapshot($interfaces, $with_leases = true) {
             $seen[] = $r + ['id' => $id];
         }
     }
-    $ips = ($with_leases && $sets) ? dhcpv2_active() : [];
+    $socket = null;
+    $ips = ($with_leases && $sets) ? dhcpv2_active($socket) : [];
+    if ($socket !== null) $out['kea_socket'] = $socket;
     foreach ($sets as $id => $ranges) {
         $meta = $interfaces[$id] + ['{#NRANGES}' => count($ranges)];
         $out['lld']['interfaces'][] = $meta;
