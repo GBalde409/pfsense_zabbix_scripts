@@ -1,6 +1,6 @@
 # Atualização de dhcp_leases.php pelo Zabbix 6.0
 
-[Baixar o YAML do piloto](https://raw.githubusercontent.com/GBalde409/pfsense_zabbix_scripts/689eac7e40133203e84a18c1e38677e9071e34fe/zabbix/template_dhcp_update_zabbix60.yaml) · [Código do atualizador](atualizar.php) · [PHP promovido](https://github.com/GBalde409/pfsense_zabbix_scripts/blob/4deaf7dc4fd2c51bca3faa18c5f54e7e23cdc705/dhcp_leases.php)
+[Baixar o YAML do piloto](https://raw.githubusercontent.com/GBalde409/pfsense_zabbix_scripts/adcf4090e008b1a4284dadad1287d3735a1b0fbd/zabbix/template_dhcp_update_zabbix60.yaml) · [Código do atualizador](atualizar.php) · [PHP promovido](https://github.com/GBalde409/pfsense_zabbix_scripts/blob/4deaf7dc4fd2c51bca3faa18c5f54e7e23cdc705/dhcp_leases.php)
 
 Este template de manutenção só gerencia o arquivo existente `/usr/local/bin/dhcp_leases.php`. Ele preserva a descoberta original e as chaves de capacidade e uso por interface. É independente do template de métricas por faixa. Não altera outros coletores, cron, permissões do agente, configuração de DHCP, serviços ou UserParameters.
 
@@ -24,10 +24,18 @@ Caminhos esperados no piloto
 
 | Referência | SHA256 |
 |---|---|
+| [Faixa principal, 6deb319f](https://github.com/GBalde409/pfsense_zabbix_scripts/blob/6deb319f8219a01336b81abb67e507816fb625a0/dhcp_leases.php) | `959bbf2cb92661c9522e70d7a3c63e160d00297420c1c9e31f47d113ea47d829` |
 | Original | `579bd5afeb5808c0c2ec51367166c5a03a1acab1d7a8cb937a089090a27b3011` |
 | Correção V1 | `1abd129275da8b1c6f7fcf91ec0b5a6349e10c2b7d1589600054e71b24db3e12` |
 | V2 aprovada | `890a9c5ec0288164d4568896be9e43c0e0c2cdb15c81b917f2f3a1fc370ed0d3` |
-| Atualizador do piloto | `bc5e87328fb114a200e8aa3b3a563246cceaee1ab85b63b2d5432c46fcf6c27a` |
+| Atualizador do piloto | `61c0a884ce138c1c494bcabaca6d842a88886ae43ad76d78d3d1563bfad2d7eb` |
+
+## Atualização do piloto existente
+
+1. Confira os hosts que herdam **pfSense DHCP Update** e deixe **Aplicar versão aprovada** desabilitado. Exporte o template atual como cópia de segurança.
+2. Reimporte o YAML com **Atualizar existentes** para templates e itens. Desmarque **Excluir ausentes**. Os UUIDs permanecem iguais. As únicas chaves modificadas são as de Verificar e Aplicar. Se a prévia indicar duplicação ou remoção, cancele e confira os UUIDs.
+3. Mantenha o vínculo do piloto e siga a partir do passo 4 abaixo. A linha de Verificar fica sem histórico por projeto. O horário de coleta de Resultado JSON pode mudar a cada minuto sem uma nova verificação. Confira o valor de Última verificação.
+4. Para a versão 6deb319f, o atualizador confere a capacidade antiga contra a faixa principal e a V2 contra todas as faixas configuradas. Quando há aumento validado, a mensagem de PRONTO mostra até três interfaces com os totais anterior e novo. Confira a soma na GUI antes de habilitar a aplicação. Os demais hashes conhecidos continuam exigindo igualdade dos totais. Uma mudança de capacidade entre a validação e a leitura do agente após a troca aciona a reversão.
 
 ## Validação no Zabbix
 
