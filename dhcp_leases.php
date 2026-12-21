@@ -7,14 +7,55 @@ if (PHP_SAPI !== 'cli') {
 require_once('config.inc');
 require_once('functions.inc');
 
-function dhcpv2_interfaces() {
+// Só autoriza retirar entradas residuais se todas as faixas do Kea
+// continuarem representadas exatamente uma vez nas interfaces mantidas.
+function dhcpv2_check_kea($interfaces) {
+    global $config;
+    $file = '/usr/local/etc/kea/kea-dhcp4.conf';
+    $json = is_readable($file) ? json_decode(file_get_contents($file),true) : null;
+    $kea = $json['Dhcp4'] ?? null;
+    $devices = $kea['interfaces-config']['interfaces'] ?? null;
+    if (!$interfaces || !is_array($devices) || !$devices) {
+        throw new RuntimeException('Não foi possível confirmar as interfaces do Kea.');
+    }
+    $actual = [];
+    foreach (array_merge([$kea], $kea['shared-networks'] ?? []) as $group) {
+        foreach ($group['subnet4'] ?? [] as $subnet) {
+            foreach ($subnet['pools'] ?? [] as $pool) {
+                $actual[] = preg_replace('/\s+/', '', $pool['pool'] ?? '');
+            }
+        }
+    }
+    $wanted = [];
+    foreach ($interfaces as $id => $meta) {
+        $device = $config['interfaces'][$id]['if'] ?? '';
+        if ($device === '' || !in_array($device, $devices, true)) {
+            throw new RuntimeException("Interface $id não confirmada no Kea.");
+        }
+        foreach (dhcpv2_ranges($id) as $r) {
+            $wanted[] = $r['from'].'-'.$r['to'];
+        }
+    }
+    sort($actual, SORT_STRING);
+    sort($wanted, SORT_STRING);
+    if (!$actual || $actual !== $wanted) {
+        throw new RuntimeException('Faixas do Kea e das interfaces habilitadas divergem. Revise o cadastro residual.');
+    }
+}
+
+function dhcpv2_interfaces(&$ignored) {
     global $config;
     if (empty($config) || !is_array($config)) {
         throw new RuntimeException('Configuração do pfSense indisponível.');
     }
+    $kea = function_exists('dhcp_is_backend') && dhcp_is_backend('kea');
     $result = [];
     foreach ((array)($config['dhcpd'] ?? []) as $id => $if) {
         if (!isset($if['enable']) || (!isset($if['range']) && !isset($if['pool']))) {
+            continue;
+        }
+        if ($kea && !isset($config['interfaces'][$id]['enable'])) {
+            $ignored[$id] = isset($config['interfaces'][$id]) ? 'desabilitada' : 'ausente';
             continue;
         }
         $result[$id] = [
@@ -22,6 +63,7 @@ function dhcpv2_interfaces() {
             '{#POOLNAME}' => convert_friendly_interface_to_friendly_descr($id) ?: strtoupper($id)
         ];
     }
+    if ($ignored) dhcpv2_check_kea($result);
     return $result;
 }
 
@@ -169,11 +211,13 @@ $metric = trim($argv[3] ?? 'total');
 $master = $action === 'snapshot' ||
           ($action === 'pool_stats' && $target === 'v2' && $metric === 'json');
 try {
-    $interfaces = dhcpv2_interfaces();
+    $ignored = [];
+    $interfaces = dhcpv2_interfaces($ignored);
     if ($action === 'discovery') {
         echo dhcpv2_json(['data' => array_values($interfaces)]);
     } elseif ($master) {
         $snapshot = dhcpv2_snapshot($interfaces);
+        if ($ignored) $snapshot['ignored'] = $ignored;
         $snapshot['interfaces'] = (object)$snapshot['interfaces'];
         $snapshot['ranges'] = (object)$snapshot['ranges'];
         echo dhcpv2_json($snapshot);
