@@ -1,6 +1,6 @@
 zabbix_export:
   version: '6.0'
-  date: '2026-12-21T19:20:26Z'
+  date: '2026-12-21T19:49:58Z'
   groups:
     - uuid: efe84d22ebbc4b09aed7a07bf3d0ae8b
       name: Templates/pfSense DHCP Update
@@ -14,21 +14,21 @@ zabbix_export:
       items:
         - uuid: dacb847607f144d9b763e89ddb1bf29c
           name: DHCP Update · Verificar versão e compatibilidade
-          key: system.run["PATH=/sbin:/bin:/usr/sbin:/usr/bin:/usr/local/sbin:/usr/local/bin; export PATH; umask 077; test \"$(/usr/bin/id -u)\" = 0 || exit 1; d=/var/db/zbx-dhcp-update; test ! -L \"$d\" && mkdir -p \"$d\" && chmod 700 \"$d\" && cd \"$d\" || exit 1; touch starting || exit 1; p=atualizar.php; h=8fa50ea8e338a1099ffb98dc2fa61b0acfe4767c480caf24877a36f1b0ebf601; if test ! -f \"$p\" || test -L \"$p\" || test \"$(sha256 -q \"$p\")\" != \"$h\"; then t=$(mktemp ./bootstrap.XXXXXX) || exit 1; /usr/local/bin/curl -q -fsS --proto =https --connect-timeout 10 --max-time 45 --max-filesize 131072 -o \"$t\" https://raw.githubusercontent.com/GBalde409/pfsense_zabbix_scripts/edd1d552321e9f32a15a75bbdebe8b3e6fbac797/dhcp-update/atualizar.php && test \"$(sha256 -q \"$t\")\" = \"$h\" && /usr/local/bin/php -l \"$t\" >/dev/null && mv -f \"$t\" \"$p\" || { rm -f \"$t\"; echo BOOT_ERROR > starting; exit 1; }; fi; /usr/local/bin/php \"$p\" check 0297e58b65053336312a501e21e4d0a9b4b4d723a77c9c10503f5e3749dc17a3 >/dev/null; rc=$?; if test \"$rc\" = 0 || test \"$rc\" = 1 || test \"$rc\" = 3; then rm -f starting; else echo BOOT_ERROR > starting; fi",nowait]
+          key: system.run["PATH=/sbin:/bin:/usr/sbin:/usr/bin:/usr/local/sbin:/usr/local/bin; export PATH; umask 077; test \"$(/usr/bin/id -u)\" = 0 || exit 1; d=/var/db/zbx-dhcp-update; test ! -L \"$d\" && mkdir -p \"$d\" && chmod 700 \"$d\" && cd \"$d\" || exit 1; touch starting || exit 1; p=atualizar.php; h=280d70fe0fdd461ecea67780c7753507a62e9393f9db9e863b3d8f77e4d6fb37; if test ! -f \"$p\" || test -L \"$p\" || test \"$(sha256 -q \"$p\")\" != \"$h\"; then t=$(mktemp ./bootstrap.XXXXXX) || exit 1; /usr/local/bin/curl -q -fsS --proto =https --connect-timeout 10 --max-time 45 --max-filesize 131072 -o \"$t\" https://raw.githubusercontent.com/GBalde409/pfsense_zabbix_scripts/54c0ad46eaf1a36f69e0825ed09ff622e5f47f87/dhcp-update/atualizar.php && test \"$(sha256 -q \"$t\")\" = \"$h\" && /usr/local/bin/php -l \"$t\" >/dev/null && mv -f \"$t\" \"$p\" || { rm -f \"$t\"; echo BOOT_ERROR > starting; exit 1; }; fi; /usr/local/bin/php \"$p\" check 33e6f17e9982b115f457b7999fec8ac679fd6141819e00b3d2b67ab16e7ffd47 >/dev/null; rc=$?; if test \"$rc\" = 0 || test \"$rc\" = 1 || test \"$rc\" = 3; then rm -f starting; else echo BOOT_ERROR > starting; fi",nowait]
           delay: '{$DHCP.UPD.INTERVAL}'
           history: '0'
           trends: '0'
-          description: 'O valor 1 apenas confirma o disparo assíncrono. Consulte Estado e Mensagem. SHA256 autorizado: 0297e58b65053336312a501e21e4d0a9b4b4d723a77c9c10503f5e3749dc17a3'
+          description: 'O valor 1 apenas confirma o disparo assíncrono. Consulte Estado e Mensagem. SHA256 autorizado: 33e6f17e9982b115f457b7999fec8ac679fd6141819e00b3d2b67ab16e7ffd47'
           tags:
             - tag: component
               value: dhcp-update
         - uuid: d37d637974804fb0862d3e182f4b0279
           name: DHCP Update · Aplicar versão aprovada
-          key: system.run["PATH=/sbin:/bin:/usr/sbin:/usr/bin:/usr/local/sbin:/usr/local/bin; export PATH; umask 077; test \"$(/usr/bin/id -u)\" = 0 || exit 1; d=/var/db/zbx-dhcp-update; test ! -L \"$d\" && mkdir -p \"$d\" && chmod 700 \"$d\" && cd \"$d\" || exit 1; touch starting || exit 1; p=atualizar.php; h=8fa50ea8e338a1099ffb98dc2fa61b0acfe4767c480caf24877a36f1b0ebf601; if test ! -f \"$p\" || test -L \"$p\" || test \"$(sha256 -q \"$p\")\" != \"$h\"; then t=$(mktemp ./bootstrap.XXXXXX) || exit 1; /usr/local/bin/curl -q -fsS --proto =https --connect-timeout 10 --max-time 45 --max-filesize 131072 -o \"$t\" https://raw.githubusercontent.com/GBalde409/pfsense_zabbix_scripts/edd1d552321e9f32a15a75bbdebe8b3e6fbac797/dhcp-update/atualizar.php && test \"$(sha256 -q \"$t\")\" = \"$h\" && /usr/local/bin/php -l \"$t\" >/dev/null && mv -f \"$t\" \"$p\" || { rm -f \"$t\"; echo BOOT_ERROR > starting; exit 1; }; fi; /usr/local/bin/php \"$p\" apply 0297e58b65053336312a501e21e4d0a9b4b4d723a77c9c10503f5e3749dc17a3 >/dev/null; rc=$?; if test \"$rc\" = 0 || test \"$rc\" = 1 || test \"$rc\" = 3; then rm -f starting; else echo BOOT_ERROR > starting; fi",nowait]
+          key: system.run["PATH=/sbin:/bin:/usr/sbin:/usr/bin:/usr/local/sbin:/usr/local/bin; export PATH; umask 077; test \"$(/usr/bin/id -u)\" = 0 || exit 1; d=/var/db/zbx-dhcp-update; test ! -L \"$d\" && mkdir -p \"$d\" && chmod 700 \"$d\" && cd \"$d\" || exit 1; touch starting || exit 1; p=atualizar.php; h=280d70fe0fdd461ecea67780c7753507a62e9393f9db9e863b3d8f77e4d6fb37; if test ! -f \"$p\" || test -L \"$p\" || test \"$(sha256 -q \"$p\")\" != \"$h\"; then t=$(mktemp ./bootstrap.XXXXXX) || exit 1; /usr/local/bin/curl -q -fsS --proto =https --connect-timeout 10 --max-time 45 --max-filesize 131072 -o \"$t\" https://raw.githubusercontent.com/GBalde409/pfsense_zabbix_scripts/54c0ad46eaf1a36f69e0825ed09ff622e5f47f87/dhcp-update/atualizar.php && test \"$(sha256 -q \"$t\")\" = \"$h\" && /usr/local/bin/php -l \"$t\" >/dev/null && mv -f \"$t\" \"$p\" || { rm -f \"$t\"; echo BOOT_ERROR > starting; exit 1; }; fi; /usr/local/bin/php \"$p\" apply 33e6f17e9982b115f457b7999fec8ac679fd6141819e00b3d2b67ab16e7ffd47 >/dev/null; rc=$?; if test \"$rc\" = 0 || test \"$rc\" = 1 || test \"$rc\" = 3; then rm -f starting; else echo BOOT_ERROR > starting; fi",nowait]
           delay: '{$DHCP.UPD.INTERVAL}'
           history: '0'
           trends: '0'
-          description: 'O valor 1 apenas confirma o disparo assíncrono. Consulte Estado e Mensagem. SHA256 autorizado: 0297e58b65053336312a501e21e4d0a9b4b4d723a77c9c10503f5e3749dc17a3'
+          description: 'O valor 1 apenas confirma o disparo assíncrono. Consulte Estado e Mensagem. SHA256 autorizado: 33e6f17e9982b115f457b7999fec8ac679fd6141819e00b3d2b67ab16e7ffd47'
           tags:
             - tag: component
               value: dhcp-update
