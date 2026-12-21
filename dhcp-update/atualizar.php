@@ -12,7 +12,10 @@ const PHP_CLI = '/usr/local/bin/php';
 const AGENT = '/usr/local/sbin/zabbix_agentd';
 const CONF = '/usr/local/etc/zabbix6/zabbix_agentd.conf';
 const URL = 'https://raw.githubusercontent.com/GBalde409/pfsense_zabbix_scripts/main/dhcp_leases.php';
+// 6deb319f só media a faixa principal. Esta exceção vale apenas para essa origem.
+const PRIMARY_ONLY = '959bbf2cb92661c9522e70d7a3c63e160d00297420c1c9e31f47d113ea47d829';
 const KNOWN = [
+    PRIMARY_ONLY,
     '579bd5afeb5808c0c2ec51367166c5a03a1acab1d7a8cb937a089090a27b3011',
     '1abd129275da8b1c6f7fcf91ec0b5a6349e10c2b7d1589600054e71b24db3e12',
     '890a9c5ec0288164d4568896be9e43c0e0c2cdb15c81b917f2f3a1fc370ed0d3'
@@ -71,16 +74,62 @@ function sample($text, $lld) {
     }
     return $s;
 }
+// Consulta somente os limites das faixas, sem gravar ou retornar o config.xml.
+function configured_ranges() {
+    $code = <<<'PHP'
+ob_start();
+require_once 'config.inc';
+$out = [];
+foreach (($config['dhcpd'] ?? []) as $id => $if) {
+    if (!isset($if['enable'], $if['range'])) continue;
+    $out[$id] = [$if['range']];
+    foreach (($if['pool'] ?? []) as $pool) {
+        $out[$id][] = $pool['range'] ?? [];
+    }
+}
+ob_end_clean();
+echo json_encode($out);
+PHP;
+    $ranges = json_decode(php_out('-r',$code),true);
+    ensure_ok(is_array($ranges) && $ranges, 'não foi possível conferir as faixas do pfSense');
+    return $ranges;
+}
+function check_primary_only($id,$oldTotal,$data,$ranges) {
+    $expected = 0;
+    $seen = [];
+    foreach ($ranges as $i => $range) {
+        $from = ip2long($range['from'] ?? '');
+        $to = ip2long($range['to'] ?? '');
+        ensure_ok($from !== false && $to !== false && $from <= $to, "faixa inválida em $id");
+        foreach ($seen as $pair) {
+            ensure_ok($to < $pair[0] || $from > $pair[1], "sobreposição em $id");
+        }
+        $seen[] = [$from,$to];
+        $size = $to - $from + 1;
+        if ($i === 0) ensure_ok($oldTotal === (string)$size, "faixa principal divergente em $id");
+        if (count($ranges) > 1) {
+            $key = $id.'_'.str_replace('.', '_', $range['from'].'_'.$range['to']);
+            ensure_ok(($data['ranges'][$key]['total'] ?? null) === $size, "faixa V2 divergente em $id");
+        }
+        $expected += $size;
+    }
+    ensure_ok($expected > 0 && $data['interfaces'][$id]['total'] === $expected,
+        "capacidade V2 diferente da soma configurada em $id");
+}
 function agent_value($key) {
     $reply = run_checked([AGENT,'-c',CONF,'-t',$key], 'falha em zabbix_agentd -t');
     ensure_ok(preg_match('/^'.preg_quote($key,'/').'\s+\[t\|(.*)\]$/m', $reply, $m),
         'chave sem resposta válida: '.$key);
     return $m[1];
 }
-function postcheck($lld) {
+function postcheck($lld,$before) {
     $live = json_decode(agent_value('pfsense.dhcp.discovery'), true);
     ensure_ok(($live['data'] ?? null) === $lld, 'LLD divergente no agente');
     $s = sample(agent_value('pfsense.dhcp.stats[v2,json]'),$lld);
+    foreach ($before['interfaces'] as $iface => $values) {
+        ensure_ok($s['interfaces'][$iface]['total'] === $values['total'],
+            "capacidade mudou durante a instalação em $iface");
+    }
     $id = $lld[0]['{#POOL}'];
     $total = agent_value('pfsense.dhcp.stats['.$id.',total]');
     $used = agent_value('pfsense.dhcp.stats['.$id.',used]');
@@ -175,13 +224,23 @@ try {
     $lld = discovery(LIVE);
     ensure_ok(discovery($download) === $lld, 'descoberta antiga e nova diferentes');
     $data = sample(php_out($download,'pool_stats','v2','json'),$lld);
+    $legacy = $old === PRIMARY_ONLY;
+    $ranges = $legacy ? configured_ranges() : [];
+    $changes = [];
     foreach ($lld as $row) {
         $id = $row['{#POOL}'];
-        ensure_ok(php_out(LIVE,'pool_stats',$id,'total')===(string)$data['interfaces'][$id]['total'],
-            'capacidade antiga e nova diferentes');
+        $was = php_out(LIVE,'pool_stats',$id,'total');
+        $total = (string)$data['interfaces'][$id]['total'];
+        if ($legacy) {
+            check_primary_only($id,$was,$data,$ranges[$id] ?? []);
+            if ($was !== $total) $changes[] = "$id $was → $total";
+        } else {
+            ensure_ok($was === $total, "capacidade antiga e nova diferentes em $id");
+        }
     }
     if ($mode === 'check') {
-        report('PRONTO','SHA256, sintaxe, LLD, capacidades e JSON válidos. Sem troca.');
+        $note = $changes ? ' Soma confirmada no pfSense. '.implode(', ',array_slice($changes,0,3)) : '';
+        report('PRONTO','SHA256, sintaxe, LLD, capacidades e JSON válidos. Sem troca.'.$note);
         exit(0);
     }
     $backup = 'backup-'.$old.'.php';
@@ -195,7 +254,7 @@ try {
     exchange_file($download,$approved,$old,$prev);
     try {
         ensure_ok(digest(LIVE)===$approved,'hash pós-troca divergente');
-        postcheck($lld);
+        postcheck($lld,$data);
         ensure_ok(rename('pending.json','previous.json'),'falha ao registrar a troca');
     } catch (Throwable $failure) {
         revert_install($prev);
