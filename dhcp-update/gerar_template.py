@@ -56,13 +56,16 @@ js="""var msg = {
     EXECUTANDO: 'Processamento em andamento.'
 };
 var s = value.trim();
-if (s === 'EXECUTANDO') throw 'ocupado';
+if (s === 'EXECUTANDO') return null;
 var d;
 try { d = JSON.parse(s); } catch(e) { d = null; }
 if (d && d.state && d.at && d.message) return s;
 return JSON.stringify({state:msg[s]?s:'ERRO',mode:'-',message:msg[s]||'Resposta inesperada do agente',at:0,installed:'-',previous:'-',approved:'-',changed_at:0});"""
 items.append(dict(uuid=uid('status'),name='DHCP Update · Resultado JSON',key=poll,delay='1m',history='1d',trends='0',value_type='TEXT',
-                  preprocessing=[dict(type='JAVASCRIPT',parameters=[js],error_handler='DISCARD_VALUE')],tags=tag))
+                  preprocessing=[dict(type='JAVASCRIPT',parameters=[js])],tags=tag))
+# A API 6.0 exige o tratamento padrão no JavaScript, mesmo com YAML estruturalmente válido.
+assert all('error_handler' not in step for item in items for step in item.get('preprocessing', [])
+           if step['type'] == 'JAVASCRIPT')
 for field,title in [('state','Estado'),('message','Mensagem'),('mode','Última operação'),('at','Última verificação'),('installed','SHA256 instalado'),('approved','SHA256 aprovado'),('previous','SHA256 do backup'),('changed_at','Data da última instalação')]:
     key='pfsense.dhcp.update.'+field
     d=dict(uuid=uid(field),name='DHCP Update · '+title,type='DEPENDENT',key=key,master_item=dict(key=poll),delay='0',history='7d',trends='0',
