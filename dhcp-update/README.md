@@ -1,6 +1,6 @@
 # Atualização de dhcp_leases.php pelo Zabbix 6.0
 
-[Baixar o YAML do piloto](https://raw.githubusercontent.com/GBalde409/pfsense_zabbix_scripts/e95bb21b943155ffa024d1413ce17d94e58b1dd0/zabbix/template_dhcp_update_zabbix60.yaml) · [Código do atualizador](atualizar.php) · [PHP promovido](https://github.com/GBalde409/pfsense_zabbix_scripts/blob/4deaf7dc4fd2c51bca3faa18c5f54e7e23cdc705/dhcp_leases.php)
+[Baixar o YAML do piloto](https://raw.githubusercontent.com/GBalde409/pfsense_zabbix_scripts/689eac7e40133203e84a18c1e38677e9071e34fe/zabbix/template_dhcp_update_zabbix60.yaml) · [Código do atualizador](atualizar.php) · [PHP promovido](https://github.com/GBalde409/pfsense_zabbix_scripts/blob/4deaf7dc4fd2c51bca3faa18c5f54e7e23cdc705/dhcp_leases.php)
 
 Este template de manutenção só gerencia o arquivo existente `/usr/local/bin/dhcp_leases.php`. Ele preserva a descoberta original e as chaves de capacidade e uso por interface. É independente do template de métricas por faixa. Não altera outros coletores, cron, permissões do agente, configuração de DHCP, serviços ou UserParameters.
 
