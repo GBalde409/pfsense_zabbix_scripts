@@ -1,17 +1,30 @@
 # Atualização de dhcp_leases.php pelo Zabbix 6.0
 
-[Baixar o YAML do piloto](https://raw.githubusercontent.com/GBalde409/pfsense_zabbix_scripts/8832c6ee93b8888bd0d23a34103c035eaf4cb6a8/zabbix/template_dhcp_update_zabbix60.yaml) · [Código do atualizador](atualizar.php) · [PHP promovido](https://github.com/GBalde409/pfsense_zabbix_scripts/blob/4deaf7dc4fd2c51bca3faa18c5f54e7e23cdc705/dhcp_leases.php)
+[Baixar o YAML do piloto](https://raw.githubusercontent.com/GBalde409/pfsense_zabbix_scripts/b4af642f209f8b8974eaf45fc6f663e0b5bbeeb0/zabbix/template_dhcp_update_zabbix60.yaml) · [Código do atualizador](atualizar.php) · [PHP promovido](https://github.com/GBalde409/pfsense_zabbix_scripts/blob/4deaf7dc4fd2c51bca3faa18c5f54e7e23cdc705/dhcp_leases.php)
 
 Este template de manutenção só gerencia o arquivo existente `/usr/local/bin/dhcp_leases.php`. Ele preserva a descoberta original e as chaves de capacidade e uso por interface. É independente do template de métricas por faixa. Não altera outros coletores, cron, permissões do agente, configuração de DHCP, serviços ou UserParameters.
 
 ## Piloto de interfaces residuais no Kea
 
-O [coletor candidato](https://github.com/GBalde409/pfsense_zabbix_scripts/blob/9f956aaf55d93ebe9e1cbdc258825a0560c7e7d3/dhcp_leases.php) desta branch está fixado por commit e SHA256. Não altere a configuração do firewall para realizar o teste. Use o template de manutenção apenas no piloto. A reimportação afeta todos os hosts vinculados. Comece apenas com Verificar e confira uma execução recente em modo check.
+O [coletor candidato](https://github.com/GBalde409/pfsense_zabbix_scripts/blob/3f900e6e6ef2bcf025718636dbdc0feff76cf07f/dhcp_leases.php) desta branch está fixado por commit e SHA256. Não altere a configuração do firewall para realizar o teste. Use o template de manutenção apenas no piloto. A reimportação afeta todos os hosts vinculados. Comece apenas com Verificar e confira uma execução recente em modo check.
 
 - Se o Kea estiver selecionado e houver uma configuração DHCP para interface ausente ou desabilitada, a descoberta só poderá ignorá-la após conferir as interfaces mantidas e a igualdade de todas as faixas com o arquivo gerado em `/usr/local/etc/kea/kea-dhcp4.conf`. Configurações personalizadas com outros formatos de faixas ou nomes de interface podem exigir revisão. Essa comparação é com o arquivo em disco, sem consultar a configuração em memória.
 - O atualizador confirma as exclusões separadamente e bloqueia mudanças adicionais na LLD. Em PRONTO, veja `preview.ignored` e `preview.interfaces` em Resultado JSON. A prévia contém uma amostra antes da instalação. Confira a capacidade e o uso por interface, inclusive as faixas com zero leases. Compare com os leases ativos no intervalo das faixas reais. A tela do pfSense pode exibir faixas residuais.
 - Em caso de diferença, mantenha Aplicar desabilitado. O motivo do erro do coletor aparece em Mensagem. Após uma instalação autorizada, execute a descoberta DHCP original e confira os itens por interface. O tratamento de itens antigos depende do prazo de retenção de recursos perdidos da LLD.
 - Testes locais com dados simulados incluíram interface removida, interface desabilitada, redes compartilhadas, múltiplas faixas, sobreposição real, falta de socket, divergência de faixas, mudanças de nome, backup e restauração. A validação em UTM é necessária antes de ampliar o piloto.
+
+## Verificação do socket DHCPv4
+
+Use apenas comandos de leitura no Shell do UTM para conferir o caminho configurado e o socket aberto pelo processo.
+
+```sh
+grep -E '"socket-name"' /usr/local/etc/kea/kea-dhcp4.conf
+sockstat -u | grep -E 'kea-dhcp4|kea4-ctrl'
+```
+
+Esta revisão consulta `control-socket` ou `control-sockets` e confere o tipo do arquivo. Reconhece `kea4-ctrl-socket` no diretório de execução do pfSense, no subdiretório `kea` ou em `/tmp`. Um caminho configurado ausente não é substituído por um caminho antigo. Sem uma declaração, o coletor procura nesses locais conhecidos. A leitura dos leases continua a cargo da função nativa do pfSense.
+
+Confira `preview.kea_socket` no Resultado JSON em modo check. A presença de um socket, sozinha, não comprova que a consulta nativa retornou todos os leases. Compare a prévia com os leases ativos das faixas do Kea antes de habilitar Aplicar. Validação local com simulação de tipos de arquivo e das respostas do pfSense, sem um servidor Kea real.
 
 ## Como o piloto funciona
 
@@ -36,9 +49,9 @@ Caminhos esperados no piloto
 | [Faixa principal, 6deb319f](https://github.com/GBalde409/pfsense_zabbix_scripts/blob/6deb319f8219a01336b81abb67e507816fb625a0/dhcp_leases.php) | `959bbf2cb92661c9522e70d7a3c63e160d00297420c1c9e31f47d113ea47d829` |
 | Original | `579bd5afeb5808c0c2ec51367166c5a03a1acab1d7a8cb937a089090a27b3011` |
 | Correção V1 | `1abd129275da8b1c6f7fcf91ec0b5a6349e10c2b7d1589600054e71b24db3e12` |
-| Candidata Kea | `0297e58b65053336312a501e21e4d0a9b4b4d723a77c9c10503f5e3749dc17a3` |
+| Candidata Kea | `33e6f17e9982b115f457b7999fec8ac679fd6141819e00b3d2b67ab16e7ffd47` |
 | V2 da main | `890a9c5ec0288164d4568896be9e43c0e0c2cdb15c81b917f2f3a1fc370ed0d3` |
-| Atualizador do piloto | `8fa50ea8e338a1099ffb98dc2fa61b0acfe4767c480caf24877a36f1b0ebf601` |
+| Atualizador do piloto | `280d70fe0fdd461ecea67780c7753507a62e9393f9db9e863b3d8f77e4d6fb37` |
 
 ## Atualização do piloto existente
 
