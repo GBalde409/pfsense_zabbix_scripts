@@ -4,8 +4,8 @@ import datetime, hashlib, json, re, sys, uuid, yaml
 
 root = Path(__file__).resolve().parents[1]
 helper = root/'dhcp-update/atualizar.php'
-helper_commit = 'edd1d552321e9f32a15a75bbdebe8b3e6fbac797'
-helper_sha = '8fa50ea8e338a1099ffb98dc2fa61b0acfe4767c480caf24877a36f1b0ebf601'
+helper_commit = '54c0ad46eaf1a36f69e0825ed09ff622e5f47f87'
+helper_sha = '280d70fe0fdd461ecea67780c7753507a62e9393f9db9e863b3d8f77e4d6fb37'
 assert hashlib.sha256(helper.read_bytes()).hexdigest() == helper_sha
 if len(sys.argv)!=2 or not re.fullmatch('[a-f0-9]{64}',sys.argv[1]):
     raise SystemExit('Uso: python3 dhcp-update/gerar_template.py SHA256_APROVADO')
