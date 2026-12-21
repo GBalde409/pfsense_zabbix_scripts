@@ -12,8 +12,8 @@ const PHP_CLI = '/usr/local/bin/php';
 const AGENT = '/usr/local/sbin/zabbix_agentd';
 const CONF = '/usr/local/etc/zabbix6/zabbix_agentd.conf';
 const SOURCE = 'https://raw.githubusercontent.com/GBalde409/pfsense_zabbix_scripts/';
-const PILOT_SHA = '0297e58b65053336312a501e21e4d0a9b4b4d723a77c9c10503f5e3749dc17a3';
-const PILOT_REF = '9f956aaf55d93ebe9e1cbdc258825a0560c7e7d3';
+const PILOT_SHA = '33e6f17e9982b115f457b7999fec8ac679fd6141819e00b3d2b67ab16e7ffd47';
+const PILOT_REF = '3f900e6e6ef2bcf025718636dbdc0feff76cf07f';
 // 6deb319f só media a faixa principal. Esta exceção vale apenas para essa origem.
 const PRIMARY_ONLY = '959bbf2cb92661c9522e70d7a3c63e160d00297420c1c9e31f47d113ea47d829';
 const KNOWN = [
@@ -288,6 +288,7 @@ try {
     }
     if ($mode === 'check') {
         $preview = ['ignored'=>$data['ignored'] ?? [],'interfaces'=>$data['interfaces']];
+        if (isset($data['kea_socket'])) $preview['kea_socket'] = $data['kea_socket'];
         $note = $changes ? ' Soma confirmada no pfSense. '.implode(', ',array_slice($changes,0,3)) : '';
         if ($removed) $note = ' Fora da LLD: '.implode(', ',array_slice($removed,0,3)).'.'.$note;
         report('PRONTO','SHA256, sintaxe, LLD, capacidades e JSON válidos. Sem troca.'.$note);
