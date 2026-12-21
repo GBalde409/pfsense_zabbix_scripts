@@ -1,6 +1,6 @@
 zabbix_export:
   version: '6.0'
-  date: '2026-12-18T19:18:05Z'
+  date: '2026-12-21T18:10:03Z'
   groups:
     - uuid: efe84d22ebbc4b09aed7a07bf3d0ae8b
       name: Templates/pfSense DHCP Update
@@ -51,12 +51,11 @@ zabbix_export:
                       EXECUTANDO: 'Processamento em andamento.'
                   };
                   var s = value.trim();
-                  if (s === 'EXECUTANDO') throw 'ocupado';
+                  if (s === 'EXECUTANDO') return null;
                   var d;
                   try { d = JSON.parse(s); } catch(e) { d = null; }
                   if (d && d.state && d.at && d.message) return s;
                   return JSON.stringify({state:msg[s]?s:'ERRO',mode:'-',message:msg[s]||'Resposta inesperada do agente',at:0,installed:'-',previous:'-',approved:'-',changed_at:0});
-              error_handler: DISCARD_VALUE
           tags:
             - tag: component
               value: dhcp-update
