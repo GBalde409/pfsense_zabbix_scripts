@@ -11,11 +11,14 @@ const LIVE = '/usr/local/bin/dhcp_leases.php';
 const PHP_CLI = '/usr/local/bin/php';
 const AGENT = '/usr/local/sbin/zabbix_agentd';
 const CONF = '/usr/local/etc/zabbix6/zabbix_agentd.conf';
-const URL = 'https://raw.githubusercontent.com/GBalde409/pfsense_zabbix_scripts/main/dhcp_leases.php';
+const SOURCE = 'https://raw.githubusercontent.com/GBalde409/pfsense_zabbix_scripts/';
+const PILOT_SHA = '0297e58b65053336312a501e21e4d0a9b4b4d723a77c9c10503f5e3749dc17a3';
+const PILOT_REF = '9f956aaf55d93ebe9e1cbdc258825a0560c7e7d3';
 // 6deb319f só media a faixa principal. Esta exceção vale apenas para essa origem.
 const PRIMARY_ONLY = '959bbf2cb92661c9522e70d7a3c63e160d00297420c1c9e31f47d113ea47d829';
 const KNOWN = [
     PRIMARY_ONLY,
+    PILOT_SHA,
     '579bd5afeb5808c0c2ec51367166c5a03a1acab1d7a8cb937a089090a27b3011',
     '1abd129275da8b1c6f7fcf91ec0b5a6349e10c2b7d1589600054e71b24db3e12',
     '890a9c5ec0288164d4568896be9e43c0e0c2cdb15c81b917f2f3a1fc370ed0d3'
@@ -38,11 +41,12 @@ function read_state($path) {
     return is_file($path) ? json_decode(file_get_contents($path), true) : [];
 }
 function report($state, $message) {
-    global $mode, $approved;
+    global $mode, $approved, $preview;
     $prev = read_state('previous.json');
     $r = ['state'=>$state, 'mode'=>$mode, 'at'=>time(), 'message'=>$message,
           'installed'=>digest(LIVE), 'approved'=>$approved,
           'previous'=>$prev['old'] ?? '', 'changed_at'=>$prev['at'] ?? 0];
+    if ($state === 'PRONTO' && isset($preview)) $r['preview'] = $preview;
     save_state('status.json', $r);
     echo json_encode($r, JSON_UNESCAPED_UNICODE).PHP_EOL;
 }
@@ -62,8 +66,11 @@ function discovery($file) {
 }
 function sample($text, $lld) {
     $s = json_decode($text,true);
-    ensure_ok(($s['version'] ?? null) === 2 && ($s['status'] ?? '') === 'OK'
-        && count($s['interfaces'] ?? []) === count($lld), 'snapshot V2 inválido');
+    ensure_ok(is_array($s), 'JSON V2 inválido. Confira avisos do PHP.');
+    ensure_ok(($s['version'] ?? null) === 2, 'versão do snapshot incompatível');
+    ensure_ok(($s['status'] ?? '') === 'OK', 'Coletor V2: '.($s['status'] ?? 'sem estado'));
+    ensure_ok(is_array($s['interfaces'] ?? null) && count($s['interfaces']) === count($lld),
+        'quantidade de interfaces diferente da LLD');
     foreach ($lld as $row) {
         $id = $row['{#POOL}'] ?? '';
         ensure_ok(preg_match('/^[a-zA-Z0-9_-]+$/D', $id), 'ID inválido na LLD');
@@ -73,6 +80,39 @@ function sample($text, $lld) {
             abs($r['pused']-100*$r['used']/$r['total']) < 0.00001, 'métricas inconsistentes');
     }
     return $s;
+}
+// Qualquer remoção exige confirmação independente pelo cadastro do pfSense.
+// O coletor já conferiu as faixas remanescentes no arquivo gerado pelo Kea.
+function verify_discovery($oldRows, $rows, $data) {
+    if ($oldRows === $rows) return [];
+    $code = <<<'PHP'
+ob_start();
+require_once 'config.inc';
+require_once 'functions.inc';
+$inactive = [];
+if (function_exists('dhcp_is_backend') && dhcp_is_backend('kea') && !empty($config['interfaces'])) {
+    foreach (($config['dhcpd'] ?? []) as $id => $if) {
+        if (isset($if['enable']) && !isset($config['interfaces'][$id]['enable'])) {
+            $inactive[$id] = isset($config['interfaces'][$id]) ? 'desabilitada' : 'ausente';
+        }
+    }
+}
+ob_end_clean();
+echo json_encode($inactive);
+PHP;
+    $inactive = json_decode(php_out('-r',$code),true);
+    ensure_ok(is_array($inactive) && $inactive, 'descoberta mudou sem confirmação de interface residual');
+    $kept = $removed = [];
+    foreach ($oldRows as $row) {
+        $id = $row['{#POOL}'] ?? '';
+        if (isset($inactive[$id]) && ($data['ignored'][$id] ?? null) === $inactive[$id]) {
+            $removed[] = $id;
+        } else {
+            $kept[] = $row;
+        }
+    }
+    ensure_ok($removed && $kept === $rows, 'LLD divergente além das interfaces residuais confirmadas');
+    return $removed;
 }
 // Consulta somente os limites das faixas, sem gravar ou retornar o config.xml.
 function configured_ranges() {
@@ -209,11 +249,13 @@ try {
     ensure_ok(is_executable(PHP_CLI) && is_executable(AGENT) && is_readable(CONF),'caminho local incompatível');
     $download = tempnam(STATE_DIR,'dl-');
     ensure_ok($download !== false,'falha ao criar temporário');
+    $ref = $approved === PILOT_SHA ? PILOT_REF : 'main';
+    $url = SOURCE.$ref.'/dhcp_leases.php';
     run_checked(['/usr/local/bin/curl','-q','--fail','--silent','--show-error','--proto','=https',
-        '--connect-timeout','10','--max-time','45','--max-filesize','262144','-o',$download,URL],
+        '--connect-timeout','10','--max-time','45','--max-filesize','262144','-o',$download,$url],
         'falha de download HTTPS do PHP');
     if (digest($download) !== $approved) {
-        report('NAO_APROVADO','SHA256 da main diferente do autorizado. Nenhum código baixado executado.');
+        report('NAO_APROVADO','SHA256 da origem diferente do autorizado. Nenhum código baixado executado.');
         exit(0);
     }
     if ($old === $approved) {
@@ -221,9 +263,15 @@ try {
         exit(0);
     }
     run_checked([PHP_CLI,'-l',$download],'sintaxe PHP inválida');
-    $lld = discovery(LIVE);
-    ensure_ok(discovery($download) === $lld, 'descoberta antiga e nova diferentes');
-    $data = sample(php_out($download,'pool_stats','v2','json'),$lld);
+    $oldRows = discovery(LIVE);
+    $json = php_out($download,'pool_stats','v2','json');
+    $check = json_decode($json,true);
+    if (is_array($check) && ($check['status'] ?? '') !== 'OK') {
+        throw new RuntimeException('Coletor V2: '.($check['status'] ?? 'sem estado'));
+    }
+    $lld = discovery($download);
+    $data = sample($json,$lld);
+    $removed = verify_discovery($oldRows,$lld,$data);
     $legacy = $old === PRIMARY_ONLY;
     $ranges = $legacy ? configured_ranges() : [];
     $changes = [];
@@ -239,7 +287,9 @@ try {
         }
     }
     if ($mode === 'check') {
+        $preview = ['ignored'=>$data['ignored'] ?? [],'interfaces'=>$data['interfaces']];
         $note = $changes ? ' Soma confirmada no pfSense. '.implode(', ',array_slice($changes,0,3)) : '';
+        if ($removed) $note = ' Fora da LLD: '.implode(', ',array_slice($removed,0,3)).'.'.$note;
         report('PRONTO','SHA256, sintaxe, LLD, capacidades e JSON válidos. Sem troca.'.$note);
         exit(0);
     }
